@@ -182,6 +182,16 @@ ${methods ? "\n" + methods + "\n" : ""}}
       return needsHint ? `[${elementExprs.join(", ")}]` : argName;
     }
 
+    // Same gap, for a Map<K, V>'s values: ArgEncoder's encodeObject() infers
+    // each value independently with no spec to consult, the same way its
+    // array handling does for Vec/Tuple elements. Map keys (Symbol/String/
+    // Address in practice) never need a hint, so only values are touched.
+    if (innerType.switch() === xdr.ScSpecType.scSpecTypeMap()) {
+      const valueExpr = this.argExpression("v", innerType.map().valueType());
+      if (valueExpr === "v") return argName;
+      return `Object.fromEntries(Object.entries(${argName}).map(([k, v]) => [k, ${valueExpr}]))`;
+    }
+
     switch (innerType.switch()) {
       case xdr.ScSpecType.scSpecTypeU32():
         return `{ $u32: ${argName} }`;

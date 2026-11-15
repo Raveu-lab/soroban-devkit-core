@@ -321,6 +321,35 @@ describe("BindingGenerator.buildBindings", () => {
       const content = generator.buildBindings("CCNGT...", [func("f", [input("pair", tuple)])]);
       expect(content).toContain("this.encoder.encodeArgs([pair])");
     });
+
+    it("wraps a Map<Symbol, u32> arg's values in the $u32 hint", () => {
+      // Same gap as Vec<T>/Tuple: a Map's values are encoded through
+      // ArgEncoder's own per-value inference with no spec to consult, so a
+      // Map<Symbol, u32>'s values got the same scvI32 default a bare u32
+      // used to get before its hint existed. Keys (Symbol/String/Address)
+      // never need a hint, so only values are touched.
+      const mapType = xdr.ScSpecTypeDef.scSpecTypeMap(
+        new xdr.ScSpecTypeMap({
+          keyType: xdr.ScSpecTypeDef.scSpecTypeSymbol(),
+          valueType: xdr.ScSpecTypeDef.scSpecTypeU32(),
+        })
+      );
+      const content = generator.buildBindings("CCNGT...", [func("f", [input("balances", mapType)])]);
+      expect(content).toContain(
+        "this.encoder.encodeArgs([Object.fromEntries(Object.entries(balances).map(([k, v]) => [k, { $u32: v }]))])"
+      );
+    });
+
+    it("does not wrap a Map arg at all when its value type needs no hint", () => {
+      const mapType = xdr.ScSpecTypeDef.scSpecTypeMap(
+        new xdr.ScSpecTypeMap({
+          keyType: xdr.ScSpecTypeDef.scSpecTypeSymbol(),
+          valueType: xdr.ScSpecTypeDef.scSpecTypeAddress(),
+        })
+      );
+      const content = generator.buildBindings("CCNGT...", [func("f", [input("owners", mapType)])]);
+      expect(content).toContain("this.encoder.encodeArgs([owners])");
+    });
   });
 
   it("generates one method per function, for multiple functions", () => {
