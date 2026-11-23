@@ -250,15 +250,20 @@ soroban-devkit-core/
 │   ├── types.ts          # Shared types and network configs
 │   ├── simulator.ts      # ContractSimulator
 │   ├── decoder.ts        # EventDecoder
+│   ├── decoded-value.ts  # Type-guard helpers for decoded values
 │   ├── monitor.ts        # ContractMonitor
 │   ├── bindings.ts       # BindingGenerator
-│   └── encoder.ts        # ArgEncoder
+│   ├── encoder.ts        # ArgEncoder
+│   └── validation.ts     # Strkey validation helpers
 ├── tests/
 │   ├── simulator.test.ts
 │   ├── decoder.test.ts
+│   ├── decoded-value.test.ts
 │   ├── monitor.test.ts
 │   ├── bindings.test.ts
-│   └── encoder.test.ts
+│   ├── encoder.test.ts
+│   ├── types.test.ts
+│   └── validation.test.ts
 ├── package.json
 ├── tsconfig.json
 └── README.md
