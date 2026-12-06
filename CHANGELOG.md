@@ -12,6 +12,7 @@ Format loosely follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Added
 
+- A live reachability test for `futurenet`'s default `rpcUrl`, matching the one `mainnet` already had — nothing ever actually called futurenet's RPC endpoint (testnet is exercised constantly by `simulator.test.ts`/`monitor.test.ts`; mainnet got its own check after the bug below), so it was just as able to silently go stale with nothing here to catch it.
 - `ContractSimulator`, `EventDecoder`, `ContractMonitor` — the initial scaffold.
 - `decoded-value.ts` — pure type-guard helpers (`isDecodedVoid`, `isDecodedNumber`, etc.) for inspecting values `EventDecoder` produces.
 - `ArgEncoder` — the inverse of `EventDecoder`: plain JS values → XDR `ScVal`, so callers never need to import the Stellar SDK just to build contract call arguments.

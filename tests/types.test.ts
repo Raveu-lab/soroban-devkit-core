@@ -52,4 +52,15 @@ describe("NETWORK_CONFIGS", () => {
     const health = await server.getHealth();
     expect(health.status).toBe("healthy");
   }, 15000);
+
+  it("futurenet's default rpcUrl is actually reachable", async () => {
+    // Unlike mainnet (above) and testnet (exercised constantly by
+    // simulator.test.ts/monitor.test.ts), nothing ever actually calls
+    // futurenet's RPC endpoint live — it's just as able to silently go
+    // stale (a provider shutting it down, moving it, or requiring an API
+    // key it never used to) with nothing here to catch it.
+    const server = new rpc.Server(NETWORK_CONFIGS.futurenet.rpcUrl);
+    const health = await server.getHealth();
+    expect(health.status).toBe("healthy");
+  }, 15000);
 });
