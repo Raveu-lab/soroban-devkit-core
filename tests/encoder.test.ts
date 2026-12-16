@@ -14,6 +14,15 @@ function roundTrip(val: xdr.ScVal): unknown {
 describe("ArgEncoder", () => {
   const encoder = new ArgEncoder();
 
+  it("encodes the values used in the minimal README example", () => {
+    const args = encoder.encodeArgs([42, true, "hello"]);
+
+    expect(args).toHaveLength(3);
+    expect(args[0].switch()).toBe(xdr.ScValType.scvI32());
+    expect(args[1].switch()).toBe(xdr.ScValType.scvBool());
+    expect(args[2].switch()).toBe(xdr.ScValType.scvSymbol());
+  });
+
   it("encodes a boolean", () => {
     expect(roundTrip(encoder.encode(true))).toBe(true);
     expect(roundTrip(encoder.encode(false))).toBe(false);
