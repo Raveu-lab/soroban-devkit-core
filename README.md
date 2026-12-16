@@ -9,6 +9,30 @@
 **▶ See it working:** `npm run build && node examples/walkthrough.js` — a read-only tour of all five classes against live testnet contracts. Source: [`examples/walkthrough.js`](examples/walkthrough.js).
 
 ---
+## Simplest Working Example
+
+After installing dependencies, build the library and run this minimal example:
+
+```javascript
+const { ArgEncoder } = require("../dist");
+
+const encoder = new ArgEncoder();
+const args = encoder.encodeArgs([42, true, "hello"]);
+
+console.log(args.map((arg) => arg.switch().name));
+```
+
+Run it:
+
+```bash
+npm run build && node examples/minimal.js
+```
+
+Output:
+
+```text
+[ 'scvI32', 'scvBool', 'scvSymbol' ]
+```
 
 ## What is this?
 
