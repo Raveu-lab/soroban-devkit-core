@@ -806,3 +806,62 @@ describe("ContractSimulator — real failure diagnostics (issue #51)", () => {
     expect(result.error).toMatch(/HostError|Error\(/);
   }, 30000);
 });
+
+describe("ContractSimulator — configurable transaction timeout (issue #26)", () => {
+  const CONTRACT = "CAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAD2KM";
+  const CALLER = "GAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAWHF";
+  const BASE = { network: "local" as const, rpcUrl: "http://localhost:8000/soroban/rpc", networkPassphrase: "Standalone Network ; February 2017" };
+
+  // setTimeout(n) sets maxTime = now + n (minTime stays 0), so measure from now.
+  const windowSeconds = (sim: ContractSimulator) => {
+    const tx = sim.buildTransaction(CONTRACT, "ping", [], CALLER, "0");
+    return Number(tx.timeBounds!.maxTime) - Math.floor(Date.now() / 1000);
+  };
+
+  it("defaults to a 30 second timeout when timeoutSeconds is omitted", () => {
+    expect(windowSeconds(new ContractSimulator(BASE))).toBeGreaterThanOrEqual(29);
+    expect(windowSeconds(new ContractSimulator(BASE))).toBeLessThanOrEqual(30);
+  });
+
+  it("uses timeoutSeconds from the NetworkConfig when provided", () => {
+    expect(windowSeconds(new ContractSimulator({ ...BASE, timeoutSeconds: 120 }))).toBeGreaterThanOrEqual(119);
+    expect(windowSeconds(new ContractSimulator({ ...BASE, timeoutSeconds: 120 }))).toBeLessThanOrEqual(120);
+  });
+});
+
+describe("ContractSimulator — estimateFee (issue #28)", () => {
+  const CONTRACT = "CAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAD2KM";
+  const CALLER = "GAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAWHF";
+
+  it("returns only the minResourceFee from a successful simulation", async () => {
+    const sim = new ContractSimulator("testnet");
+    jest.spyOn(sim, "simulate").mockResolvedValue({
+      success: true,
+      footprint: { diskReadBytes: 1, writeBytes: 2, instructions: 3 },
+      cost: { minResourceFee: "12345" },
+    } as SimulationResult);
+    await expect(sim.estimateFee(CONTRACT, "ping", [], CALLER)).resolves.toBe("12345");
+  });
+
+  it("forwards its arguments to simulate()", async () => {
+    const sim = new ContractSimulator("testnet");
+    const spy = jest.spyOn(sim, "simulate").mockResolvedValue({
+      success: true,
+      footprint: { diskReadBytes: 0, writeBytes: 0, instructions: 0 },
+      cost: { minResourceFee: "1" },
+    } as SimulationResult);
+    const args = [xdr.ScVal.scvU32(7)];
+    await sim.estimateFee(CONTRACT, "ping", args, CALLER);
+    expect(spy).toHaveBeenCalledWith(CONTRACT, "ping", args, CALLER);
+  });
+
+  it("throws with the simulation's error when the simulation failed", async () => {
+    const sim = new ContractSimulator("testnet");
+    jest.spyOn(sim, "simulate").mockResolvedValue(
+      sim.normalizeSimulationError("contract missing")
+    );
+    await expect(sim.estimateFee(CONTRACT, "ping", [], CALLER)).rejects.toThrow(
+      "contract missing"
+    );
+  });
+});

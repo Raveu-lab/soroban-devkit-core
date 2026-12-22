@@ -30,6 +30,8 @@ export interface NetworkConfig {
   networkPassphrase: string;
   /** Extra HTTP headers sent with every RPC request — e.g. an API key for a paid provider */
   headers?: Record<string, string>;
+  /** Seconds a built transaction stays valid. Defaults to 30 when omitted — raise it for slow or heavily-loaded RPC endpoints. */
+  timeoutSeconds?: number;
 }
 
 /** Pre-configured RPC settings for all supported networks */

@@ -49,6 +49,12 @@ Everything is stateless except `ContractMonitor`, which holds an internal pollin
 
 ---
 
+## Conventions
+
+### Network configuration
+
+`ContractSimulator`, `ContractMonitor` and `BindingGenerator` all take a `Network | NetworkConfig` in their constructor. Pass a `Network` name (`"testnet"`, ...) to use the preset from `NETWORK_CONFIGS`, or a full `NetworkConfig` to use a custom RPC endpoint. An unknown name throws immediately via `resolveNetworkConfig()` in `types.ts`. Per-class sections below only note where their behaviour differs from this.
+
 ## Module Breakdown
 
 ### `types.ts`
@@ -250,7 +256,7 @@ generate()
 
 `scSpecTypeToTs` previously had no case for `scSpecTypeMuxedAddress` (a real, decodable M... address type) — it fell through to the literal TypeScript type `unknown`, inconsistent with `scSpecTypeAddress` and every other address-like type, which map to `string`. Now mapped the same as `Address`.
 
-`network` accepts a custom `NetworkConfig` (not just a `Network` name), for a custom RPC endpoint — like `ContractSimulator`/`ContractMonitor`. Auth headers are the one exception: `Client.from()`'s `ClientOptions` has no headers field, so `NetworkConfig.headers` is silently not used here (it is respected by `ContractSimulator` and `ContractMonitor`).
+`network` follows the shared network convention (see [Conventions](#conventions)). Auth headers are the one exception: `Client.from()`'s `ClientOptions` has no headers field, so `NetworkConfig.headers` is silently not used here (it is respected by `ContractSimulator` and `ContractMonitor`).
 
 `outputPath()` is a public getter for the exact path `write()` writes to (`{outputDir}/{contractId.slice(0,8)}_bindings.ts`), so a caller reporting where the file landed (e.g. the CLI's success message) reads the real path from one source instead of re-deriving the naming convention independently, which could otherwise drift silently out of sync.
 

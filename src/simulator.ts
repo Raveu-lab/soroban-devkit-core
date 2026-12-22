@@ -145,6 +145,24 @@ export class ContractSimulator {
   }
 
   /**
+   * Estimate the minimum resource fee (stroops) for a contract call.
+   * Wraps simulate(); throws with the simulation's error if it failed, since
+   * a fee for a call that would not succeed is not meaningful.
+   */
+  async estimateFee(
+    contractId: string,
+    method: string,
+    args: xdr.ScVal[],
+    caller: string
+  ): Promise<string> {
+    const result = await this.simulate(contractId, method, args, caller);
+    if (!result.success) {
+      throw new Error(`estimateFee: simulation failed: ${result.error}`);
+    }
+    return result.cost.minResourceFee;
+  }
+
+  /**
    * Simulate a sequence of independent contract calls, in order.
    *
    * Each call is simulated against the current ledger state exactly like a
@@ -200,7 +218,7 @@ export class ContractSimulator {
       networkPassphrase: this.config.networkPassphrase,
     })
       .addOperation(contract.call(method, ...args))
-      .setTimeout(30)
+      .setTimeout(this.config.timeoutSeconds ?? 30)
       .build();
   }
 
