@@ -37,6 +37,15 @@ jobs:
       - name: Build
         run: npm run build
 
+      - name: Check for accidentally committed build artifacts
+        run: |
+          bad=$(git ls-files | grep -E '(^|/)(dist|build|out|coverage|\.next)/' || true)
+          if [ -n "$bad" ]; then
+            echo "ERROR: Build artifacts must not be committed:"
+            echo "$bad"
+            exit 1
+          fi
+
       - name: Test
         run: npm test
 

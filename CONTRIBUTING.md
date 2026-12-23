@@ -122,6 +122,8 @@ npm run lint
 npm run format
 ```
 
+**Important:** Build output (`dist/`, `coverage/`, `.tsbuildinfo`) must never be committed. The `.gitignore` excludes these directories, and CI enforces this with a git-tracked-artifacts check that fails if any are accidentally staged.
+
 ---
 
 ## Picking Up an Issue

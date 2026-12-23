@@ -38,6 +38,22 @@ describe("ContractSimulator", () => {
         expect(() => new ContractSimulator(net)).not.toThrow();
       }
     });
+
+    it("rejects an unknown network name at construction time", () => {
+      expect(() => new ContractSimulator("not-a-network" as any)).toThrow(
+        'Unknown network "not-a-network"'
+      );
+    });
+
+    it("rejects an empty string network name at construction time", () => {
+      expect(() => new ContractSimulator("" as any)).toThrow('Unknown network ""');
+    });
+
+    it("rejects wrong-case valid network names at construction time", () => {
+      expect(() => new ContractSimulator("TESTNET" as any)).toThrow(
+        'Unknown network "TESTNET"'
+      );
+    });
   });
 
   describe("buildTransaction", () => {
