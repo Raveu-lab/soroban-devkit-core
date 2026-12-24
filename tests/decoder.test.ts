@@ -688,3 +688,288 @@ describe("EventDecoder.summarize", () => {
     decoder = new EventDecoder();
   });
 });
+
+// Issue #23 — deterministic property-based fuzz test for EventDecoder.scValToJs
+describe("EventDecoder.scValToJs property-based fuzzing (#23)", () => {
+  const FUZZ_SEED = 0x53435641; // "SCVA"
+  const SUPPORTED_RUNS = 200;
+  const UNSUPPORTED_RUNS = 120;
+  const MAX_DEPTH = 4;
+
+  /** Mulberry32 deterministic PRNG so every CI run exercises the exact same cases. */
+  function createRng(seed: number): () => number {
+    let state = seed >>> 0;
+    return (): number => {
+      state = (state + 0x6d2b79f5) >>> 0;
+      let t = Math.imul(state ^ (state >>> 15), 1 | state);
+      t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+      return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+    };
+  }
+
+  function randInt(rng: () => number, min: number, maxInclusive: number): number {
+    return min + Math.floor(rng() * (maxInclusive - min + 1));
+  }
+
+  function randBytes(rng: () => number, length: number): Buffer {
+    const buf = Buffer.alloc(length);
+    for (let i = 0; i < length; i++) {
+      buf[i] = randInt(rng, 0, 255);
+    }
+    return buf;
+  }
+
+  function randUint64(rng: () => number): xdr.Uint64 {
+    const hi = BigInt(randInt(rng, 0, 0xffffffff));
+    const lo = BigInt(randInt(rng, 0, 0xffffffff));
+    return new xdr.Uint64((hi << 32n) | lo);
+  }
+
+  function randInt64(rng: () => number): xdr.Int64 {
+    const raw = (BigInt(randInt(rng, 0, 0xffffffff)) << 32n) | BigInt(randInt(rng, 0, 0xffffffff));
+    const signed = raw >= 2n ** 63n ? raw - 2n ** 64n : raw;
+    return new xdr.Int64(signed);
+  }
+
+  const SYMBOL_CHARS = "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_";
+
+  function randSymbol(rng: () => number): string {
+    const len = randInt(rng, 1, 24);
+    let out = "s";
+    for (let i = 1; i < len; i++) {
+      out += SYMBOL_CHARS[randInt(rng, 0, SYMBOL_CHARS.length - 1)];
+    }
+    return out;
+  }
+
+  const HOST_ERROR_CTORS: Array<(code: xdr.ScErrorCode) => xdr.ScError> = [
+    (c): xdr.ScError => xdr.ScError.sceWasmVm(c),
+    (c): xdr.ScError => xdr.ScError.sceContext(c),
+    (c): xdr.ScError => xdr.ScError.sceStorage(c),
+    (c): xdr.ScError => xdr.ScError.sceObject(c),
+    (c): xdr.ScError => xdr.ScError.sceCrypto(c),
+    (c): xdr.ScError => xdr.ScError.sceEvents(c),
+    (c): xdr.ScError => xdr.ScError.sceBudget(c),
+    (c): xdr.ScError => xdr.ScError.sceValue(c),
+    (c): xdr.ScError => xdr.ScError.sceAuth(c),
+  ];
+  const ERROR_CODES: xdr.ScErrorCode[] = [
+    xdr.ScErrorCode.scecArithDomain(),
+    xdr.ScErrorCode.scecIndexBounds(),
+    xdr.ScErrorCode.scecInvalidInput(),
+    xdr.ScErrorCode.scecMissingValue(),
+    xdr.ScErrorCode.scecExistingValue(),
+    xdr.ScErrorCode.scecExceededLimit(),
+    xdr.ScErrorCode.scecInvalidAction(),
+    xdr.ScErrorCode.scecInternalError(),
+    xdr.ScErrorCode.scecUnexpectedType(),
+    xdr.ScErrorCode.scecUnexpectedSize(),
+  ];
+
+  function randAddressScVal(rng: () => number): xdr.ScVal {
+    const hash = randBytes(rng, 32) as unknown as xdr.Hash;
+    switch (randInt(rng, 0, 4)) {
+      case 0:
+        return Address.account(randBytes(rng, 32)).toScVal();
+      case 1:
+        return Address.contract(randBytes(rng, 32)).toScVal();
+      case 2:
+        return xdr.ScVal.scvAddress(
+          xdr.ScAddress.scAddressTypeMuxedAccount(
+            new xdr.MuxedEd25519Account({ id: randUint64(rng), ed25519: randBytes(rng, 32) })
+          )
+        );
+      case 3:
+        return xdr.ScVal.scvAddress(
+          xdr.ScAddress.scAddressTypeClaimableBalance(
+            xdr.ClaimableBalanceId.claimableBalanceIdTypeV0(randBytes(rng, 32))
+          )
+        );
+      default:
+        return xdr.ScVal.scvAddress(xdr.ScAddress.scAddressTypeLiquidityPool(hash));
+    }
+  }
+
+  function randSupportedLeaf(rng: () => number): xdr.ScVal {
+    switch (randInt(rng, 0, 16)) {
+      case 0:
+        return xdr.ScVal.scvBool(rng() < 0.5);
+      case 1:
+        return xdr.ScVal.scvVoid();
+      case 2:
+        return xdr.ScVal.scvU32(randInt(rng, 0, 0xffffffff));
+      case 3:
+        return xdr.ScVal.scvI32(randInt(rng, -0x80000000, 0x7fffffff));
+      case 4:
+        return xdr.ScVal.scvU64(randUint64(rng));
+      case 5:
+        return xdr.ScVal.scvI64(randInt64(rng));
+      case 6:
+        return xdr.ScVal.scvTimepoint(randUint64(rng));
+      case 7:
+        return xdr.ScVal.scvDuration(randUint64(rng));
+      case 8:
+        return xdr.ScVal.scvU128(
+          new xdr.UInt128Parts({ hi: randUint64(rng), lo: randUint64(rng) })
+        );
+      case 9:
+        return xdr.ScVal.scvI128(new xdr.Int128Parts({ hi: randInt64(rng), lo: randUint64(rng) }));
+      case 10:
+        return xdr.ScVal.scvU256(
+          new xdr.UInt256Parts({
+            hiHi: randUint64(rng),
+            hiLo: randUint64(rng),
+            loHi: randUint64(rng),
+            loLo: randUint64(rng),
+          })
+        );
+      case 11:
+        return xdr.ScVal.scvI256(
+          new xdr.Int256Parts({
+            hiHi: randInt64(rng),
+            hiLo: randUint64(rng),
+            loHi: randUint64(rng),
+            loLo: randUint64(rng),
+          })
+        );
+      case 12: {
+        if (rng() < 0.25) {
+          return xdr.ScVal.scvError(xdr.ScError.sceContract(randInt(rng, 0, 10000)));
+        }
+        const ctor = HOST_ERROR_CTORS[randInt(rng, 0, HOST_ERROR_CTORS.length - 1)];
+        const code = ERROR_CODES[randInt(rng, 0, ERROR_CODES.length - 1)];
+        return xdr.ScVal.scvError(ctor(code));
+      }
+      case 13:
+        return randAddressScVal(rng);
+      case 14:
+        return xdr.ScVal.scvSymbol(randSymbol(rng));
+      case 15:
+        return xdr.ScVal.scvString(Buffer.from(`str-${randSymbol(rng)}-${randInt(rng, 0, 9999)}`));
+      default:
+        return xdr.ScVal.scvBytes(randBytes(rng, randInt(rng, 0, 48)));
+    }
+  }
+
+  function randUnsupportedLeaf(rng: () => number): { val: xdr.ScVal; expected: string } {
+    switch (randInt(rng, 0, 2)) {
+      case 0:
+        return {
+          val: xdr.ScVal.scvContractInstance(
+            new xdr.ScContractInstance({
+              executable: xdr.ContractExecutable.contractExecutableStellarAsset(),
+              storage: null,
+            })
+          ),
+          expected: "[unsupported: scvContractInstance]",
+        };
+      case 1:
+        return {
+          val: xdr.ScVal.scvLedgerKeyContractInstance(),
+          expected: "[unsupported: scvLedgerKeyContractInstance]",
+        };
+      default:
+        return {
+          val: xdr.ScVal.scvLedgerKeyNonce(new xdr.ScNonceKey({ nonce: randInt64(rng) })),
+          expected: "[unsupported: scvLedgerKeyNonce]",
+        };
+    }
+  }
+
+  function randSupportedTree(rng: () => number, depth: number): xdr.ScVal {
+    if (depth >= MAX_DEPTH || (depth > 0 && rng() < 0.55)) {
+      return randSupportedLeaf(rng);
+    }
+    if (rng() < 0.5) {
+      if (rng() < 0.1) return xdr.ScVal.scvVec(null);
+      const len = randInt(rng, 0, 4);
+      const items = Array.from({ length: len }, () => randSupportedTree(rng, depth + 1));
+      return xdr.ScVal.scvVec(items);
+    }
+    if (rng() < 0.1) return xdr.ScVal.scvMap(null);
+    const len = randInt(rng, 0, 4);
+    const entries = Array.from(
+      { length: len },
+      () =>
+        new xdr.ScMapEntry({
+          key: rng() < 0.8 ? randSupportedLeaf(rng) : randSupportedTree(rng, depth + 1),
+          val: randSupportedTree(rng, depth + 1),
+        })
+    );
+    return xdr.ScVal.scvMap(entries);
+  }
+
+  function collectUnsupportedStrings(decoded: unknown): string[] {
+    if (typeof decoded === "string") {
+      return decoded.startsWith("[unsupported:") || decoded === "[decode error]" ? [decoded] : [];
+    }
+    if (Array.isArray(decoded)) {
+      return decoded.flatMap((item) => collectUnsupportedStrings(item));
+    }
+    if (decoded !== null && typeof decoded === "object") {
+      return Object.entries(decoded).flatMap(([k, v]) => [
+        ...collectUnsupportedStrings(k),
+        ...collectUnsupportedStrings(v),
+      ]);
+    }
+    return [];
+  }
+
+  it("decodes 200 seeded random nested ScVal trees built from real XDR without throwing or emitting unsupported markers", () => {
+    const decoder = new EventDecoder();
+    const rng = createRng(FUZZ_SEED);
+
+    for (let i = 0; i < SUPPORTED_RUNS; i++) {
+      const built = randSupportedTree(rng, 0);
+      const base64 = built.toXDR("base64");
+      const parsed = xdr.ScVal.fromXDR(base64, "base64");
+
+      try {
+        const decoded = decoder.scValToJs(parsed);
+        const viaEvent = decoder.decodeData(base64);
+
+        expect(decoded).toEqual(viaEvent);
+        expect(parsed.toXDR("base64")).toBe(base64);
+        expect(collectUnsupportedStrings(decoded)).toEqual([]);
+      } catch (err) {
+        const msg = err instanceof Error ? err.message : String(err);
+        throw new Error(
+          `scValToJs fuzz failure at case #${i} (seed=0x${FUZZ_SEED.toString(16)}, root=${parsed.switch().name}, xdr=${base64}): ${msg}`
+        );
+      }
+    }
+  });
+
+  it("returns '[unsupported: ...]' without throwing only when genuinely unsupported XDR ScVal types appear in random trees", () => {
+    const decoder = new EventDecoder();
+    const rng = createRng(FUZZ_SEED ^ 0x9e3779b9);
+
+    for (let i = 0; i < UNSUPPORTED_RUNS; i++) {
+      const { val: unsupported, expected } = randUnsupportedLeaf(rng);
+      const wrapped =
+        i % 3 === 0
+          ? unsupported
+          : i % 3 === 1
+            ? xdr.ScVal.scvVec([randSupportedTree(rng, 1), unsupported, randSupportedLeaf(rng)])
+            : xdr.ScVal.scvMap([
+                new xdr.ScMapEntry({
+                  key: xdr.ScVal.scvSymbol("ok"),
+                  val: randSupportedTree(rng, 1),
+                }),
+                new xdr.ScMapEntry({ key: xdr.ScVal.scvSymbol("unsupported"), val: unsupported }),
+              ]);
+      const base64 = wrapped.toXDR("base64");
+      const parsed = xdr.ScVal.fromXDR(base64, "base64");
+
+      try {
+        const decoded = decoder.scValToJs(parsed);
+        expect(collectUnsupportedStrings(decoded)).toEqual([expected]);
+      } catch (err) {
+        const msg = err instanceof Error ? err.message : String(err);
+        throw new Error(
+          `scValToJs unsupported-variant fuzz failure at case #${i} (xdr=${base64}): ${msg}`
+        );
+      }
+    }
+  });
+});
